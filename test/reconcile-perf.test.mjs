@@ -165,7 +165,11 @@ check('archiveSessions suppresses self-triggered reconciles', async () => {
 });
 
 check('batchDeleteArchivedSessions commits once and isolates failures', async () => {
-    host.emit = (event, id) => { if (event === 'api-session/removed') removedEvents.push(id); };
+    const eventsOrder = [];
+    const removedSelfFlags = [];
+    const originalSetState = registry.setState;
+    const originalDeleteHeader = registry.headers.delete.bind(registry.headers);
+    const keeperPinned = sid(90001);
     const targets = activeIds.slice(0, 50);
     const notArchived = sid(50000);
     const releaseFails = targets[0];
@@ -174,28 +178,63 @@ check('batchDeleteArchivedSessions commits once and isolates failures', async ()
     host.sessions.get = (id) => id === releaseFails
         ? { scope: { dispose: () => {} }, cancel: () => {}, whenIdle: async () => {} }
         : undefined;
+    workspaces[0].sessionIds.push(targets[1]);
+    const originalWs0Detach = workspaces[0].detachSession;
+    workspaces[0].detachSession = async (id) => {
+        await originalWs0Detach(id);
+        if (id === targets[1]) {
+            registryState = { ...registryState, pinnedSessionIds: [...registryState.pinnedSessionIds, keeperPinned] };
+        }
+    };
+    registry.headers.set(targets[1], {});
+    registry.headers.delete = (key) => {
+        if (key === targets[1]) eventsOrder.push('forgetIndex');
+        return originalDeleteHeader(key);
+    };
+    registry.setState = async (next) => {
+        eventsOrder.push('setState');
+        return originalSetState(next);
+    };
+    host.emit = (event, id) => {
+        if (event === 'api-session/removed') {
+            removedEvents.push(id);
+            removedSelfFlags.push(routes.isSelfMutationActive());
+            if (removedEvents.length === 1) eventsOrder.push('emitRemoved');
+        }
+    };
     registryState = { archivedSessionIds: [...targets], pinnedSessionIds: [] };
     enqueues = 0; setStates = 0; tableDeletes = 0; removedEvents.length = 0;
     const ids = [...targets, notArchived];
-    const result = await routes.batchDeleteArchivedSessions(host, ids);
-    assert.equal(result.deleted, 49);
-    assert.equal(result.failed, 2);
-    assert.equal(result.total, 51);
-    assert.equal(result.errors.filter(e => e.sessionId === notArchived).length, 1);
-    assert.equal(result.errors.filter(e => e.sessionId === releaseFails).length, 1);
-    assert.equal(setStates, 1);
-    assert.equal(enqueues, 1);
-    assert.equal(removedEvents.length, 49);
-    assert.ok(!registryState.archivedSessionIds.includes(targets[1]));
-    assert.ok(registryState.archivedSessionIds.includes(releaseFails));
-    assert.ok(!existsSync(join(storages, 'session_projcache', 'sessions', `${targets[1]}.json`)));
-    assert.ok(!existsSync(join(sessionsRoot, 'ws-1', targets[1])));
-    const savedRaw = readFileSync(deletedPath, 'utf8');
-    const saved = JSON.parse(savedRaw);
-    assert.ok(saved.sessionIds.includes(targets[1]));
-    assert.ok(!saved.sessionIds.includes(notArchived));
-    assert.ok(!savedRaw.includes('\n  "'));
-    return `deleted=49 failed=2 setState=1 enqueue=1 compactJSON=true`;
+    try {
+        const result = await routes.batchDeleteArchivedSessions(host, ids);
+        assert.equal(result.deleted, 49);
+        assert.equal(result.failed, 2);
+        assert.equal(result.total, 51);
+        assert.equal(result.errors.filter(e => e.sessionId === notArchived).length, 1);
+        assert.equal(result.errors.filter(e => e.sessionId === releaseFails).length, 1);
+        assert.equal(setStates, 1);
+        assert.equal(enqueues, 1);
+        assert.equal(removedEvents.length, 49);
+        assert.ok(removedSelfFlags.every(flag => flag === false), 'api-session/removed emitted inside selfMutation');
+        assert.ok(eventsOrder.indexOf('setState') < eventsOrder.indexOf('forgetIndex'), `order wrong: ${eventsOrder}`);
+        assert.ok(eventsOrder.indexOf('forgetIndex') < eventsOrder.indexOf('emitRemoved'), `order wrong: ${eventsOrder}`);
+        assert.ok(registryState.pinnedSessionIds.includes(keeperPinned), 'latestState was overwritten by stale snapshot');
+        assert.ok(!registryState.archivedSessionIds.includes(targets[1]));
+        assert.ok(registryState.archivedSessionIds.includes(releaseFails));
+        assert.ok(!existsSync(join(storages, 'session_projcache', 'sessions', `${targets[1]}.json`)));
+        assert.ok(!existsSync(join(sessionsRoot, 'ws-1', targets[1])));
+        const savedRaw = readFileSync(deletedPath, 'utf8');
+        const saved = JSON.parse(savedRaw);
+        assert.ok(saved.sessionIds.includes(targets[1]));
+        assert.ok(!saved.sessionIds.includes(notArchived));
+        assert.ok(!savedRaw.includes('\n  "'));
+    }
+    finally {
+        workspaces[0].detachSession = originalWs0Detach;
+        registry.setState = originalSetState;
+        registry.headers.delete = originalDeleteHeader;
+    }
+    return `deleted=49 failed=2 setState=1 enqueue=1 compactJSON=true latestStatePreserved=true`;
 });
 
 check('external deletion receipt update refreshes cache', async () => {
