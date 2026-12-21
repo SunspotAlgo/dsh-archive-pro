@@ -76,6 +76,7 @@ check('the section hosts a tab bar', clientSource.includes('tabArchived') && cli
 // --- the client only uses the local routes ---------------------------------
 check('reads the scheduled list route', clientSource.includes('/dsh-archive-pro/scheduled-sessions'), true);
 check('passes the age threshold to the host', clientSource.includes('minAgeMinutes=${minAgeMinutes}'), true);
+check('offers a 20-minute idle threshold option', clientSource.includes('value: "20"') && clientSource.includes('scheduledAge20m: "20 分钟"') && clientSource.includes('scheduledAge20m: "20 minutes"'), true);
 check('archives through the archive route', clientSource.includes('"/dsh-archive-pro/archive"'), true);
 check('does not call the schedule service itself', /ctx\.get\(['"]schedule['"]\)/.test(clientSource), false);
 

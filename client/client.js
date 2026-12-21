@@ -115,6 +115,7 @@ window.__ModuleLoader__.load({
 			scheduledPruned: "部分早期投递记录已超出保留期，可能有会话未被识别。",
 			scheduledTaskRunning: "定时任务仍在运行：归档只影响现有会话，下次触发仍会新建会话。若要停止新增，请先暂停或删除该任务。",
 			scheduledAge: "会话闲置至少",
+			scheduledAge20m: "20 分钟",
 			scheduledAge1h: "1 小时",
 			scheduledAge6h: "6 小时",
 			scheduledAge24h: "24 小时",
@@ -227,6 +228,7 @@ window.__ModuleLoader__.load({
 			scheduledPruned: "Some older delivery records fell outside the retention window, so a few sessions may be missing.",
 			scheduledTaskRunning: "The scheduled task keeps running: archiving affects the sessions that exist now, and the next trigger still creates a new one. Pause or delete the task to stop new ones.",
 			scheduledAge: "Session idle for at least",
+			scheduledAge20m: "20 minutes",
 			scheduledAge1h: "1 hour",
 			scheduledAge6h: "6 hours",
 			scheduledAge24h: "24 hours",
@@ -1273,6 +1275,7 @@ window.__ModuleLoader__.load({
 										onChange: (event) => setMinAgeMinutes(Number(event.target.value)),
 										style: { ...controlStyle, cursor: "pointer" },
 										children: [
+											react_jsx_runtime.jsx("option", { value: "20", children: t("scheduledAge20m") }),
 											react_jsx_runtime.jsx("option", { value: "60", children: t("scheduledAge1h") }),
 											react_jsx_runtime.jsx("option", { value: "360", children: t("scheduledAge6h") }),
 											react_jsx_runtime.jsx("option", { value: "1440", children: t("scheduledAge24h") }),
