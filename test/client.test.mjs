@@ -77,12 +77,14 @@ check('the section hosts a tab bar', clientSource.includes('tabArchived') && cli
 check('reads the scheduled list route', clientSource.includes('/dsh-archive-pro/scheduled-sessions'), true);
 check('passes the age threshold to the host', clientSource.includes('minAgeMinutes=${minAgeMinutes}'), true);
 check('offers a 20-minute idle threshold option', clientSource.includes('value: "20"') && clientSource.includes('scheduledAge20m: "20 分钟"') && clientSource.includes('scheduledAge20m: "20 minutes"'), true);
+check('offers an include-all-history toggle defaulting to off', clientSource.includes('includeAll, setIncludeAll] = react.useState(false)') && clientSource.includes('&includeAll=1') && clientSource.includes('scheduledIncludeAll'), true);
 check('archives through the archive route', clientSource.includes('"/dsh-archive-pro/archive"'), true);
 check('does not call the schedule service itself', /ctx\.get\(['"]schedule['"]\)/.test(clientSource), false);
 
 // --- the host exposes both routes ------------------------------------------
 check('the host serves the scheduled list route', hostSource.includes("'/dsh-archive-pro/scheduled-sessions'"), true);
-check('the host reads the age threshold', hostSource.includes("searchParams.get('minAgeMinutes')"), true);
+check('the host reads the age threshold', hostSource.includes("params.get('minAgeMinutes')") || hostSource.includes("searchParams.get('minAgeMinutes')"), true);
+check('the host reads the includeAll flag', hostSource.includes("params.get('includeAll')"), true);
 check('the host archives through the archive route', hostSource.includes("'/dsh-archive-pro/archive'"), true);
 check('the host rejects a cross-origin archive', hostSource.includes('untrusted origin'), true);
 

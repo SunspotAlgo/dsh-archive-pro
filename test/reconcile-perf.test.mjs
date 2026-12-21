@@ -277,6 +277,48 @@ check('single delete, disk/memory title fallback, scheduled title overlay, and r
     assert.equal(scheduled.available, true);
     assert.equal(scheduled.sessions[0].title, 'Live scheduled title');
     assert.equal(scheduled.sessions[0].createdAt, 888);
+    assert.equal(scheduled.sessions[0].isScheduled, true);
+
+    const oldManualId = sid(77771);
+    const freshManualId = sid(77772);
+    const runningManualId = sid(77773);
+    const freshSchedId = sid(77774);
+    const legacyDir = join(sessionsRoot, 'ws-1', '12345678-1234-1234-1234-123456789012');
+    mkdirSync(legacyDir, { recursive: true });
+    for (const mid of [oldManualId, freshManualId, runningManualId, freshSchedId]) createSessionDir(mid);
+    const now = Date.now();
+    table.set(oldManualId, { rows: { title: { val: 'Old manual' }, sessionListMetadata: { val: { lastPromptAt: now - 3600000 } } }, identity: { createdAt: now - 7200000 } });
+    table.set(freshManualId, { rows: { title: { val: 'Fresh manual' }, sessionListMetadata: { val: { lastPromptAt: now - 60000 } } }, identity: { createdAt: now - 7200000 } });
+    table.set(runningManualId, { rows: { title: { val: 'Running manual' }, turnBoundary: { val: { openTurnStartSeq: 5 } }, sessionListMetadata: { val: { lastPromptAt: now - 3600000 } } }, identity: { createdAt: now - 7200000 } });
+    table.set(freshSchedId, { rows: { title: { val: 'Fresh scheduled' } }, identity: { createdAt: now - 7200000 } });
+    const allHost = {
+        ...host,
+        get: (name) => name === 'schedule' ? {
+            list: async () => ({ items: [{ id: 't1', target: { kind: 'new' }, title: 'T1', status: 'active' }] }),
+            history: async () => ({
+                records: [
+                    { targetSessionId: schedId, deliveredAt: new Date(now - 3600000).toISOString() },
+                    { targetSessionId: freshSchedId, deliveredAt: new Date(now - 60000).toISOString() },
+                ],
+            }),
+        } : undefined,
+    };
+    const allResult = await routes.listScheduledSessions(allHost, { minAgeMs: 20 * 60000, includeAll: true });
+    assert.equal(allResult.available, true);
+    assert.equal(allResult.includeAll, true);
+    const returnedIds = new Set(allResult.sessions.map(s => s.sessionId));
+    assert.ok(returnedIds.has(schedId));
+    assert.ok(returnedIds.has(oldManualId));
+    assert.ok(!returnedIds.has(freshManualId), 'fresh manual session must be skipped');
+    assert.ok(!returnedIds.has(runningManualId), 'running manual session must be skipped');
+    assert.ok(!returnedIds.has(freshSchedId), 'fresh scheduled session must not leak as manual');
+    assert.ok(!returnedIds.has('12345678-1234-1234-1234-123456789012'), 'non-session-* dir must be skipped');
+    assert.equal(allResult.sessions.find(s => s.sessionId === oldManualId).isScheduled, false);
+    assert.equal(allResult.sessions.find(s => s.sessionId === schedId).isScheduled, true);
+
+    const noScheduleAll = await routes.listScheduledSessions(host, { minAgeMs: 20 * 60000, includeAll: true });
+    assert.equal(noScheduleAll.available, true);
+    assert.ok(noScheduleAll.sessions.some(s => s.sessionId === oldManualId));
 
     const single = await routes.deleteArchivedSession(host, memId);
     assert.deepEqual(single, { deleted: true });

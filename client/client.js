@@ -122,6 +122,14 @@ window.__ModuleLoader__.load({
 			scheduledAge7d: "7 天",
 			scheduledAge30d: "30 天",
 			scheduledAgeNote: "只归档最后一次投递已超过该时长的会话，正在跑的任务不受影响。",
+			scheduledIncludeAll: "包括非定时任务（全部历史会话）",
+			scheduledIncludeAllTip: "勾选后同时列出手动创建的未归档历史会话；仍按闲置时长过滤，且一键勾选默认跳过已置顶会话",
+			scheduledManualSource: "手动会话",
+			scheduledAllDesc: "整理所有尚未归档的历史会话（含定时任务与手动会话）。设置闲置时长并搜索后，可一键选中当前结果中符合条件且未置顶的会话，再批量归档。归档不会删除内容，之后仍可在「归档管理 Pro」里取消归档或永久删除。",
+			scheduledAllEmpty: "没有符合当前闲置时长的历史会话。",
+			scheduledAllStatsFound: "个历史会话",
+			scheduledAllSelectAll: "选中当前结果中可归档的历史会话",
+			scheduledAllConfirmTitle: "确认归档所选历史会话？",
 			scheduledSkippedRecent: "个会话因过近未纳入",
 			scheduledSkippedRunning: "个任务正在执行，已跳过",
 			tabArchived: "已归档会话",
@@ -235,6 +243,14 @@ window.__ModuleLoader__.load({
 			scheduledAge7d: "7 days",
 			scheduledAge30d: "30 days",
 			scheduledAgeNote: "Only sessions whose latest delivery is older than this are archived, so a task that is still running is left alone.",
+			scheduledIncludeAll: "Include non-scheduled (all history)",
+			scheduledIncludeAllTip: "Also list unarchived manual sessions; still filtered by idle age and skips pinned sessions on auto-select",
+			scheduledManualSource: "Manual session",
+			scheduledAllDesc: "Tidy up all unarchived sessions (both scheduled and manual). Set an idle age and search, then select eligible unpinned sessions and archive them together. Archiving keeps all data and can be undone in Archive manager pro.",
+			scheduledAllEmpty: "No unarchived session matches the current idle age.",
+			scheduledAllStatsFound: "history sessions",
+			scheduledAllSelectAll: "Select eligible history sessions in current results",
+			scheduledAllConfirmTitle: "Archive the selected history sessions?",
 			scheduledSkippedRecent: "sessions too recent to include",
 			scheduledSkippedRunning: "tasks still running, skipped",
 			tabArchived: "Archived sessions",
@@ -966,6 +982,7 @@ window.__ModuleLoader__.load({
 			const title = row.title || row.sessionId;
 			const wsLabel = row.workspaceTitle || t("unassignedWorkspace");
 			const taskLabel = row.taskTitle || t("scheduledUnknownTask");
+			const sourceLabel = row.isScheduled === false ? t("scheduledManualSource") : `${t("scheduledTask")}: ${taskLabel}`;
 			return react_jsx_runtime.jsxs("div", {
 				style: {
 					display: "flex",
@@ -994,7 +1011,7 @@ window.__ModuleLoader__.load({
 							react_jsx_runtime.jsxs("div", {
 								style: { fontSize: 11, opacity: 0.6, display: "flex", gap: 8, flexWrap: "wrap", marginTop: 2 },
 								children: [
-									react_jsx_runtime.jsx("span", { children: `${t("scheduledTask")}: ${taskLabel}` }),
+									react_jsx_runtime.jsx("span", { children: sourceLabel }),
 									row.isPinned ? react_jsx_runtime.jsx("span", {
 										style: { color: "var(--dsh-warning, #e6a23c)" },
 										children: t("pinnedTag")
@@ -1042,12 +1059,17 @@ window.__ModuleLoader__.load({
 			const [confirming, setConfirming] = react.useState(false);
 			// How old the latest delivery must be before a session may be archived.
 			const [minAgeMinutes, setMinAgeMinutes] = react.useState(60);
+			const [includeAll, setIncludeAll] = react.useState(false);
+
+			const listUrl = react.useCallback(() => (
+				`/dsh-archive-pro/scheduled-sessions?minAgeMinutes=${minAgeMinutes}${includeAll ? "&includeAll=1" : ""}`
+			), [minAgeMinutes, includeAll]);
 
 			const load = react.useCallback(() => {
 				const requestId = ++loadRequestRef.current;
 				setError(null);
 				setRefreshing(true);
-				fetch(`/dsh-archive-pro/scheduled-sessions?minAgeMinutes=${minAgeMinutes}`, { cache: "no-store" })
+				fetch(listUrl(), { cache: "no-store" })
 					.then((res) => res.json())
 					.then((body) => {
 						if (requestId !== loadRequestRef.current) return;
@@ -1070,7 +1092,7 @@ window.__ModuleLoader__.load({
 					.finally(() => {
 						if (requestId === loadRequestRef.current) setRefreshing(false);
 					});
-			}, [t, minAgeMinutes]);
+			}, [t, listUrl]);
 
 			react.useEffect(() => {
 				load();
@@ -1102,7 +1124,7 @@ window.__ModuleLoader__.load({
 				setScanning(true);
 				setError(null);
 				setNotice(null);
-				fetch(`/dsh-archive-pro/scheduled-sessions?minAgeMinutes=${minAgeMinutes}`, { cache: "no-store" })
+				fetch(listUrl(), { cache: "no-store" })
 					.then((res) => res.json())
 					.then((body) => {
 						if (!body || body.ok !== true) {
@@ -1134,7 +1156,7 @@ window.__ModuleLoader__.load({
 					})
 					.catch(() => setError(t("loadFailed")))
 					.finally(() => setScanning(false));
-			}, [t, minAgeMinutes, query]);
+			}, [t, listUrl, query]);
 
 			const archiveSelected = react.useCallback(async () => {
 				const ids = [...selectedIds];
@@ -1178,11 +1200,11 @@ window.__ModuleLoader__.load({
 			if (data === null) {
 				body = react_jsx_runtime.jsx("div", { style: { padding: 12, opacity: 0.7 }, children: error ? null : t("loading") });
 			}
-			else if (!available) {
+			else if (!available && !includeAll) {
 				body = react_jsx_runtime.jsx("div", { style: { padding: 12, opacity: 0.75, lineHeight: 1.6 }, children: t("scheduledUnavailable") });
 			}
 			else if (sessions.length === 0) {
-				body = react_jsx_runtime.jsx("div", { style: { padding: 12, opacity: 0.7 }, children: t("scheduledEmpty") });
+				body = react_jsx_runtime.jsx("div", { style: { padding: 12, opacity: 0.7 }, children: includeAll ? t("scheduledAllEmpty") : t("scheduledEmpty") });
 			}
 			else if (visible.length === 0) {
 				body = react_jsx_runtime.jsx("div", { style: { padding: 16, opacity: 0.7, textAlign: "center" }, children: t("scheduledEmptyFiltered") });
@@ -1201,33 +1223,33 @@ window.__ModuleLoader__.load({
 			}
 
 			const selectedCount = selectedIds.size;
-			const resultsStale = data !== null && Number(data.minAgeMs) !== minAgeMinutes * 60000;
+			const resultsStale = data !== null && (Number(data.minAgeMs) !== minAgeMinutes * 60000 || Boolean(data.includeAll) !== includeAll);
 			const visibleSelectedCount = visible.reduce((count, row) => count + (selectedIds.has(row.sessionId) ? 1 : 0), 0);
 			const selectedHiddenCount = Math.max(0, selectedCount - visibleSelectedCount);
 
 			return react_jsx_runtime.jsxs("div", {
 				style: { display: "flex", flexDirection: "column", gap: 10, padding: "4px 0" },
 				children: [
-					react_jsx_runtime.jsx("div", { style: { fontSize: 13, opacity: 0.8, padding: "0 12px", lineHeight: 1.6 }, children: t("scheduledDesc") }),
+					react_jsx_runtime.jsx("div", { style: { fontSize: 13, opacity: 0.8, padding: "0 12px", lineHeight: 1.6 }, children: includeAll ? t("scheduledAllDesc") : t("scheduledDesc") }),
 
 					react_jsx_runtime.jsxs("div", {
 						style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", padding: "0 12px" },
 						children: [
 							react_jsx_runtime.jsx("button", {
 								type: "button",
-								disabled: !available || scanning || busy || refreshing,
+								disabled: (!available && !includeAll) || scanning || busy || refreshing,
 								onClick: selectAll,
 								title: t("scheduledScanTip"),
 								style: {
 									...controlStyle,
-									cursor: !available || scanning || busy || refreshing ? "default" : "pointer",
-									opacity: !available || scanning || busy || refreshing ? 0.45 : 1,
+									cursor: (!available && !includeAll) || scanning || busy || refreshing ? "default" : "pointer",
+									opacity: (!available && !includeAll) || scanning || busy || refreshing ? 0.45 : 1,
 									fontWeight: 600,
 									color: "var(--dsw-alias-brand-primary, #4176e6)",
 									borderColor: "rgba(65,118,230,.5)",
 									background: "rgba(65,118,230,.12)"
 								},
-								children: scanning ? t("scheduledScanning") : t("scheduledSelectAll")
+								children: scanning ? t("scheduledScanning") : (includeAll ? t("scheduledAllSelectAll") : t("scheduledSelectAll"))
 							}),
 							selectedCount > 0 ? react_jsx_runtime.jsx("button", {
 								type: "button",
@@ -1285,6 +1307,24 @@ window.__ModuleLoader__.load({
 									})
 								]
 							}),
+							react_jsx_runtime.jsxs("label", {
+								title: t("scheduledIncludeAllTip"),
+								style: { display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, cursor: busy || scanning || refreshing ? "default" : "pointer", userSelect: "none", opacity: busy || scanning || refreshing ? 0.55 : 0.9 },
+								children: [
+									react_jsx_runtime.jsx("input", {
+										type: "checkbox",
+										checked: includeAll,
+										disabled: busy || scanning || refreshing,
+										onChange: (event) => {
+											setIncludeAll(event.target.checked);
+											setSelectedIds(new Set());
+											setNotice(null);
+										},
+										style: { cursor: busy || scanning || refreshing ? "default" : "pointer" }
+									}),
+									react_jsx_runtime.jsx("span", { children: t("scheduledIncludeAll") })
+								]
+							}),
 							sessions.length > 0 ? react_jsx_runtime.jsx("input", {
 								type: "text",
 								value: query,
@@ -1301,7 +1341,7 @@ window.__ModuleLoader__.load({
 					data !== null && (sessions.length > 0 || (data.skippedRecent ?? 0) > 0 || (data.skippedGone ?? 0) > 0) ? react_jsx_runtime.jsxs("div", {
 						style: { display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", fontSize: 12, opacity: 0.75, padding: "0 12px" },
 						children: [
-							react_jsx_runtime.jsx("span", { children: `${t("scheduledStats")} ${data.discovered ?? sessions.length} ${t("scheduledStatsFound")}` }),
+							react_jsx_runtime.jsx("span", { children: `${t("scheduledStats")} ${data.discovered ?? sessions.length} ${includeAll ? t("scheduledAllStatsFound") : t("scheduledStatsFound")}` }),
 							react_jsx_runtime.jsx("span", { children: `${t("scheduledStatsSelected")} ${selectedCount}${selectedHiddenCount > 0 ? ` · ${selectedHiddenCount} ${t("scheduledSelectedHidden")}` : ""}` }),
 							(data.skippedRecent ?? 0) > 0 ? react_jsx_runtime.jsx("span", {
 								style: { color: "var(--dsh-warning, #e6a23c)" },
@@ -1365,7 +1405,7 @@ window.__ModuleLoader__.load({
 						danger: false,
 						title: `${selectedCount} ${t("statsUnit")}`,
 						summary: selectedHiddenCount > 0 ? `${selectedHiddenCount} ${t("scheduledSelectedHidden")}` : "",
-						titleText: t("scheduledConfirmTitle"),
+						titleText: includeAll ? t("scheduledAllConfirmTitle") : t("scheduledConfirmTitle"),
 						bodyText: t("scheduledConfirmBody"),
 						okText: t("scheduledArchiveSelected"),
 						onCancel: () => setConfirming(false),
